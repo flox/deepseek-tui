@@ -1,0 +1,63 @@
+schema-version = "1.11.0"
+
+[install]
+# core runtime dependencies
+deepseek-tui.pkg-path = "flox/deepseek-tui"
+deepseek-tui.pkg-group = "deepseek-runtime"
+deepseek-tui-setup.pkg-path = "flox-labs/deepseek-tui-setup"
+deepseek-tui-setup.pkg-group = "deepseek-setup"
+
+# gum prompts for $HF_TOKEN on darwin/omlx
+gum.pkg-path = "gum"
+gum.systems = ["aarch64-darwin"]
+
+# gives us `timeout` bin for the linux launcher's bounded `ollama pull`.
+coreutils.pkg-path = "coreutils"
+coreutils.systems = ["aarch64-linux", "x86_64-linux"]
+
+
+[hook]
+on-activate = '''
+source deepseek-tui-setup
+'''
+
+
+# interactive: re-prepend $FLOX_ENV/bin so the actual binary outranks the hook's
+# shim in PATH; the `deepseek()` function below still intercepts plain `deepseek`
+# (functions outrank PATH). net effect:
+#   `deepseek X`         -> function -> launcher
+#   `command deepseek X` -> bypass function -> PATH -> real binary (TRUE bypass)
+# `flox activate -- cmd` doesn't source profile, so the hook's shim ordering
+# stands there and plain `deepseek` is routed through the launcher.
+[profile]
+bash = '''
+case ":$PATH:" in :"$FLOX_ENV/bin":*) ;; *) export PATH="$FLOX_ENV/bin:$PATH" ;; esac
+deepseek() { deepseek-launcher "$@"; }
+'''
+zsh = '''
+case ":$PATH:" in :"$FLOX_ENV/bin":*) ;; *) export PATH="$FLOX_ENV/bin:$PATH" ;; esac
+deepseek() { deepseek-launcher "$@"; }
+'''
+fish = '''
+if test "$PATH[1]" != "$FLOX_ENV/bin"
+  set -gx PATH "$FLOX_ENV/bin" $PATH
+end
+function deepseek
+  deepseek-launcher $argv
+end
+'''
+
+
+[include]
+environments = [
+  { remote = "flox-labs/omlx" },
+  { remote = "flox-labs/ollama" },
+]
+
+
+[options]
+systems = [
+  "aarch64-linux",
+  "x86_64-linux",
+  "aarch64-darwin"
+]

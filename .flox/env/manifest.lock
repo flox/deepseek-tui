@@ -1,0 +1,571 @@
+{
+  "lockfile-version": 1,
+  "manifest": {
+    "schema-version": "1.11.0",
+    "install": {
+      "coreutils": {
+        "pkg-path": "coreutils",
+        "systems": [
+          "aarch64-linux",
+          "x86_64-linux"
+        ]
+      },
+      "deepseek-tui": {
+        "pkg-path": "flox/deepseek-tui",
+        "pkg-group": "deepseek-runtime"
+      },
+      "deepseek-tui-setup": {
+        "pkg-path": "flox-labs/deepseek-tui-setup",
+        "pkg-group": "deepseek-setup"
+      },
+      "gum": {
+        "pkg-path": "gum",
+        "systems": [
+          "aarch64-darwin"
+        ]
+      },
+      "ollama-cuda": {
+        "pkg-path": "flox/ollama-cuda",
+        "priority": 1,
+        "systems": [
+          "x86_64-linux",
+          "aarch64-linux"
+        ]
+      },
+      "omlx": {
+        "pkg-path": "flox/omlx",
+        "pkg-group": "omlx",
+        "priority": 6,
+        "systems": [
+          "aarch64-darwin"
+        ]
+      }
+    },
+    "hook": {
+      "on-activate": "# Publish the service's bind address (OMLX_HOST / OMLX_PORT) and admin key\n# (OMLX_API_KEY) so consumers and interactive shells can reach it.\n# Override any value at runtime by writing to:\n#   $FLOX_ENV_CACHE/omlx.host       e.g. \"0.0.0.0\"\n#   $FLOX_ENV_CACHE/omlx.port       e.g. \"9001\"\n#   $FLOX_ENV_CACHE/omlx.api-key    enables admin endpoints when set\nexport OMLX_HOST=\"$(cat \"$FLOX_ENV_CACHE/omlx.host\" 2>/dev/null || echo 127.0.0.1)\"\nexport OMLX_PORT=\"$(cat \"$FLOX_ENV_CACHE/omlx.port\" 2>/dev/null || echo 8000)\"\nexport OMLX_API_KEY=\"$(cat \"$FLOX_ENV_CACHE/omlx.api-key\" 2>/dev/null || true)\"\n\n# === MODEL STORAGE ===\n# Use Ollama's default location (~/.ollama/models) unless user overrides\n# To use project-local storage: OLLAMA_MODELS=$FLOX_ENV_CACHE/models flox activate\nexport OLLAMA_MODELS=\"${OLLAMA_MODELS:-$HOME/.ollama/models}\"\n\n# Create models directory if using custom location\nif [ \"$OLLAMA_MODELS\" = \"$FLOX_ENV_CACHE/models\" ]; then\n  mkdir -p \"$OLLAMA_MODELS\"\nfi\n\n# === SERVER CONFIGURATION ===\nexport OLLAMA_HOST=\"${OLLAMA_HOST:-127.0.0.1:11434}\"\nexport OLLAMA_ORIGINS=\"${OLLAMA_ORIGINS:-}\"  # Use Ollama defaults\n\n# === PERFORMANCE & MEMORY ===\nexport OLLAMA_CONTEXT_LENGTH=\"${OLLAMA_CONTEXT_LENGTH:-}\"  # Default: 4096\nexport OLLAMA_KEEP_ALIVE=\"${OLLAMA_KEEP_ALIVE:-}\"  # Default: 5m\nexport OLLAMA_MAX_LOADED_MODELS=\"${OLLAMA_MAX_LOADED_MODELS:-}\"  # Default: auto (3 * GPU count)\nexport OLLAMA_NUM_PARALLEL=\"${OLLAMA_NUM_PARALLEL:-}\"  # Default: 1\nexport OLLAMA_MAX_QUEUE=\"${OLLAMA_MAX_QUEUE:-}\"  # Default: 512\nexport OLLAMA_LOAD_TIMEOUT=\"${OLLAMA_LOAD_TIMEOUT:-}\"  # Default: 5m\n\n# === GPU CONFIGURATION ===\nexport OLLAMA_FLASH_ATTENTION=\"${OLLAMA_FLASH_ATTENTION:-}\"  # Experimental\nexport OLLAMA_KV_CACHE_TYPE=\"${OLLAMA_KV_CACHE_TYPE:-}\"  # Default: f16\nexport OLLAMA_GPU_OVERHEAD=\"${OLLAMA_GPU_OVERHEAD:-}\"  # Default: 0\n# Only set CUDA_VISIBLE_DEVICES if user explicitly provides it\nif [ -n \"${CUDA_VISIBLE_DEVICES+x}\" ]; then\n  export CUDA_VISIBLE_DEVICES\nfi\n\n# Detect GPU availability\nexport _FLOX_ENV_CUDA_DETECTION=0\nif command -v nvidia-smi >/dev/null 2>&1; then\n  if nvidia-smi -L 2>/dev/null | grep -q \"GPU\"; then\n    export _FLOX_ENV_CUDA_DETECTION=1\n  fi\nfi\n\n# === ADVANCED / EXPERIMENTAL ===\nexport OLLAMA_DEBUG=\"${OLLAMA_DEBUG:-0}\"  # 0 = disabled, 1 = enabled\nexport OLLAMA_SCHED_SPREAD=\"${OLLAMA_SCHED_SPREAD:-}\"  # Schedule across all GPUs\nexport OLLAMA_NOPRUNE=\"${OLLAMA_NOPRUNE:-}\"  # Don't prune model blobs\nexport OLLAMA_LLM_LIBRARY=\"${OLLAMA_LLM_LIBRARY:-}\"  # Bypass autodetection\nexport OLLAMA_AUTH=\"${OLLAMA_AUTH:-}\"  # Experimental authentication\n\nsource deepseek-tui-setup\n"
+    },
+    "profile": {
+      "bash": "case \":$PATH:\" in :\"$FLOX_ENV/bin\":*) ;; *) export PATH=\"$FLOX_ENV/bin:$PATH\" ;; esac\ndeepseek() { deepseek-launcher \"$@\"; }\n",
+      "zsh": "case \":$PATH:\" in :\"$FLOX_ENV/bin\":*) ;; *) export PATH=\"$FLOX_ENV/bin:$PATH\" ;; esac\ndeepseek() { deepseek-launcher \"$@\"; }\n",
+      "fish": "if test \"$PATH[1]\" != \"$FLOX_ENV/bin\"\n  set -gx PATH \"$FLOX_ENV/bin\" $PATH\nend\nfunction deepseek\n  deepseek-launcher $argv\nend\n"
+    },
+    "options": {
+      "systems": [
+        "aarch64-linux",
+        "x86_64-linux",
+        "aarch64-darwin"
+      ]
+    },
+    "services": {
+      "ollama": {
+        "command": "ollama serve"
+      },
+      "omlx": {
+        "command": "host=\"$(cat \"$FLOX_ENV_CACHE/omlx.host\" 2>/dev/null || echo 127.0.0.1)\"\nport=\"$(cat \"$FLOX_ENV_CACHE/omlx.port\" 2>/dev/null || echo 8000)\"\nkey=\"$(cat \"$FLOX_ENV_CACHE/omlx.api-key\" 2>/dev/null || true)\"\nif [ -n \"$key\" ]; then\n  exec omlx serve --host \"$host\" --port \"$port\" --api-key \"$key\"\nelse\n  exec omlx serve --host \"$host\" --port \"$port\"\nfi\n"
+      }
+    }
+  },
+  "packages": [
+    {
+      "attr_path": "deepseek-tui",
+      "broken": false,
+      "derivation": "/nix/store/x7w0waf37fc4xrc6cz4xihxam5jng407-deepseek-tui-0.8.40.drv",
+      "description": "Coding agent for DeepSeek models that runs in your terminal",
+      "install_id": "deepseek-tui",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/floxenvs?rev=862ee3f3913627276fe0139e5bebfc1dfeb459fc",
+      "name": "deepseek-tui-0.8.40",
+      "pname": "deepseek-tui",
+      "rev": "862ee3f3913627276fe0139e5bebfc1dfeb459fc",
+      "rev_count": 3793,
+      "rev_date": "2026-05-21T07:45:06Z",
+      "scrape_date": "2026-05-21T13:32:25.084013671Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.8.40",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/l305z062xzbnafkp52dn68qc0x5z5l3l-deepseek-tui-0.8.40"
+      },
+      "system": "aarch64-darwin",
+      "group": "deepseek-runtime",
+      "priority": 5
+    },
+    {
+      "attr_path": "deepseek-tui",
+      "broken": false,
+      "derivation": "/nix/store/6k668312wy5m49alxk5fyws15az405zy-deepseek-tui-0.8.40.drv",
+      "description": "Coding agent for DeepSeek models that runs in your terminal",
+      "install_id": "deepseek-tui",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/floxenvs?rev=862ee3f3913627276fe0139e5bebfc1dfeb459fc",
+      "name": "deepseek-tui-0.8.40",
+      "pname": "deepseek-tui",
+      "rev": "862ee3f3913627276fe0139e5bebfc1dfeb459fc",
+      "rev_count": 3793,
+      "rev_date": "2026-05-21T07:45:06Z",
+      "scrape_date": "2026-05-21T13:32:25.084017827Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.8.40",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/w4psvhbgn3pb1rhb937zfgf16fngap1k-deepseek-tui-0.8.40"
+      },
+      "system": "aarch64-linux",
+      "group": "deepseek-runtime",
+      "priority": 5
+    },
+    {
+      "attr_path": "deepseek-tui",
+      "broken": false,
+      "derivation": "/nix/store/pn4r2nl2pfn28zhrpckpjvfb92smsfc5-deepseek-tui-0.8.40.drv",
+      "description": "Coding agent for DeepSeek models that runs in your terminal",
+      "install_id": "deepseek-tui",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/floxenvs?rev=862ee3f3913627276fe0139e5bebfc1dfeb459fc",
+      "name": "deepseek-tui-0.8.40",
+      "pname": "deepseek-tui",
+      "rev": "862ee3f3913627276fe0139e5bebfc1dfeb459fc",
+      "rev_count": 3793,
+      "rev_date": "2026-05-21T07:45:06Z",
+      "scrape_date": "2026-05-21T13:32:25.084018678Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.8.40",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/jn583rymp1vpvfpjnhm8bs5hhg43j8l6-deepseek-tui-0.8.40"
+      },
+      "system": "x86_64-linux",
+      "group": "deepseek-runtime",
+      "priority": 5
+    },
+    {
+      "attr_path": "deepseek-tui-setup",
+      "broken": false,
+      "derivation": "/nix/store/x5dbzn0i7b6q2ncs52cw5rx8gw3nj6jx-deepseek-tui-setup-0.1.0.drv",
+      "install_id": "deepseek-tui-setup",
+      "locked_url": "ssh://git@github.com/flox/deepseek-tui-setup.git?rev=9918c47eb2816e83ce626a0d27cc2acc6d4479cf",
+      "name": "deepseek-tui-setup-0.1.0",
+      "pname": "deepseek-tui-setup",
+      "rev": "9918c47eb2816e83ce626a0d27cc2acc6d4479cf",
+      "rev_count": 4,
+      "rev_date": "2026-05-21T13:07:12Z",
+      "scrape_date": "2026-05-21T13:32:25.084024667Z",
+      "stabilities": [
+        "unstable",
+        "staging",
+        "stable"
+      ],
+      "unfree": false,
+      "version": "0.1.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/gwhjz37wnbxmr122ix181nl639hh74fg-deepseek-tui-setup-0.1.0"
+      },
+      "system": "aarch64-darwin",
+      "group": "deepseek-setup",
+      "priority": 5
+    },
+    {
+      "attr_path": "deepseek-tui-setup",
+      "broken": false,
+      "derivation": "/nix/store/8sp77qnrax2axscyk0mqxlcgqkdpjs1k-deepseek-tui-setup-0.1.0.drv",
+      "install_id": "deepseek-tui-setup",
+      "locked_url": "ssh://git@github.com/flox/deepseek-tui-setup?rev=9918c47eb2816e83ce626a0d27cc2acc6d4479cf",
+      "name": "deepseek-tui-setup-0.1.0",
+      "pname": "deepseek-tui-setup",
+      "rev": "9918c47eb2816e83ce626a0d27cc2acc6d4479cf",
+      "rev_count": 4,
+      "rev_date": "2026-05-21T13:07:12Z",
+      "scrape_date": "2026-05-21T13:32:25.084025318Z",
+      "stabilities": [
+        "unstable",
+        "staging",
+        "stable"
+      ],
+      "unfree": false,
+      "version": "0.1.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/j6myxh4lfzg65j3wza2an0s6h5clk57k-deepseek-tui-setup-0.1.0"
+      },
+      "system": "aarch64-linux",
+      "group": "deepseek-setup",
+      "priority": 5
+    },
+    {
+      "attr_path": "deepseek-tui-setup",
+      "broken": false,
+      "derivation": "/nix/store/gz8sq5ki69l5gjacn3rr8ps84nmzim6l-deepseek-tui-setup-0.1.0.drv",
+      "install_id": "deepseek-tui-setup",
+      "locked_url": "ssh://git@github.com/flox/deepseek-tui-setup.git?rev=9918c47eb2816e83ce626a0d27cc2acc6d4479cf",
+      "name": "deepseek-tui-setup-0.1.0",
+      "pname": "deepseek-tui-setup",
+      "rev": "9918c47eb2816e83ce626a0d27cc2acc6d4479cf",
+      "rev_count": 4,
+      "rev_date": "2026-05-21T13:07:12Z",
+      "scrape_date": "2026-05-21T13:32:25.084028363Z",
+      "stabilities": [
+        "unstable",
+        "staging",
+        "stable"
+      ],
+      "unfree": false,
+      "version": "0.1.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/53nil3knbxg7mk0y8a0wg5nikrlygp9d-deepseek-tui-setup-0.1.0"
+      },
+      "system": "x86_64-linux",
+      "group": "deepseek-setup",
+      "priority": 5
+    },
+    {
+      "attr_path": "omlx",
+      "broken": false,
+      "derivation": "/nix/store/5zkxfi1jla9z19xg9d672393fqfaf09y-omlx-env.drv",
+      "description": "LLM inference server, optimized for your Mac",
+      "install_id": "omlx",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/floxenvs?rev=5c6899690219cefca5d9d09288eece91109ed469",
+      "name": "omlx-env",
+      "pname": "omlx",
+      "rev": "5c6899690219cefca5d9d09288eece91109ed469",
+      "rev_count": 3211,
+      "rev_date": "2026-05-12T16:00:28Z",
+      "scrape_date": "2026-05-19T17:41:33.337427843Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.3.8",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/rz6py516pxxmg40siihsqh3w4ms5vvvv-omlx-env"
+      },
+      "system": "aarch64-darwin",
+      "group": "omlx",
+      "priority": 6
+    },
+    {
+      "attr_path": "coreutils",
+      "broken": false,
+      "derivation": "/nix/store/jm5r3lsz9yhsj37xah2c4xljf7dqd4vi-coreutils-9.10.drv",
+      "description": "GNU Core Utilities",
+      "install_id": "coreutils",
+      "license": "GPL-3.0-or-later",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=5b2c2d84341b2afb5647081c1386a80d7a8d8605",
+      "name": "coreutils-9.10",
+      "pname": "coreutils",
+      "rev": "5b2c2d84341b2afb5647081c1386a80d7a8d8605",
+      "rev_count": 963917,
+      "rev_date": "2026-03-16T07:26:50Z",
+      "scrape_date": "2026-03-17T05:14:38.842547Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "9.10",
+      "outputs_to_install": [
+        "out",
+        "out",
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "debug": "/nix/store/lz1kz2f87h7nk72m6nbpj9hvdhm6n9kx-coreutils-9.10-debug",
+        "info": "/nix/store/1gxsl7ihgazpmjzyx1x8g1s7nqnlyq8l-coreutils-9.10-info",
+        "out": "/nix/store/jp7xqawrs8pjdn3v2qxrgrn6cc7siij2-coreutils-9.10"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "coreutils",
+      "broken": false,
+      "derivation": "/nix/store/bl552s9nw613lkzc4rmw3svpdwp1ib68-coreutils-9.10.drv",
+      "description": "GNU Core Utilities",
+      "install_id": "coreutils",
+      "license": "GPL-3.0-or-later",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=5b2c2d84341b2afb5647081c1386a80d7a8d8605",
+      "name": "coreutils-9.10",
+      "pname": "coreutils",
+      "rev": "5b2c2d84341b2afb5647081c1386a80d7a8d8605",
+      "rev_count": 963917,
+      "rev_date": "2026-03-16T07:26:50Z",
+      "scrape_date": "2026-03-17T06:21:14.347798Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "9.10",
+      "outputs_to_install": [
+        "out",
+        "out",
+        "out",
+        "out",
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "debug": "/nix/store/8mcpc2yx37lqpp3id4966iarglcb7z42-coreutils-9.10-debug",
+        "info": "/nix/store/m4v3w2kchwa6wkv1sdnqqji096byxxkp-coreutils-9.10-info",
+        "out": "/nix/store/hlxw2q9qansq7bn52xvlb5badw3z1v8s-coreutils-9.10"
+      },
+      "system": "x86_64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "gum",
+      "broken": false,
+      "derivation": "/nix/store/0q3saf0py9fifyx6h6jwzjvg7y707x8a-gum-0.17.0.drv",
+      "description": "Tasty Bubble Gum for your shell",
+      "install_id": "gum",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=5b2c2d84341b2afb5647081c1386a80d7a8d8605",
+      "name": "gum-0.17.0",
+      "pname": "gum",
+      "rev": "5b2c2d84341b2afb5647081c1386a80d7a8d8605",
+      "rev_count": 963917,
+      "rev_date": "2026-03-16T07:26:50Z",
+      "scrape_date": "2026-03-17T04:42:04.909950Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.17.0",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/x5ngj85sp5paq6la0g60qrx7p6z6h9iz-gum-0.17.0"
+      },
+      "system": "aarch64-darwin",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "ollama-cuda",
+      "broken": false,
+      "derivation": "/nix/store/n6d0x0gw3cfvxh2w7m4px52d33ggrhaa-ollama-0.21.0.drv",
+      "description": "Get up and running with large language models locally, using CUDA for NVIDIA GPU acceleration",
+      "install_id": "ollama-cuda",
+      "license": "MIT",
+      "locked_url": "git@github.com:barstoolbluz/build-ollama-cuda?rev=0c2feda7a456fa7d3718e1039487dcfdf5b3f102",
+      "name": "ollama-0.21.0",
+      "pname": "ollama",
+      "rev": "0c2feda7a456fa7d3718e1039487dcfdf5b3f102",
+      "rev_count": 38,
+      "rev_date": "2026-04-21T15:34:19Z",
+      "scrape_date": "2026-05-20T00:46:10.837075Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.21.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/y6ybd4bfa89181yadmzg7pq9mx5w55p0-ollama-0.21.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 1
+    },
+    {
+      "attr_path": "ollama-cuda",
+      "broken": false,
+      "derivation": "/nix/store/29ka5w14aqs2vknhfjr3s4lv9ha05qwq-ollama-0.21.0.drv",
+      "description": "Get up and running with large language models locally, using CUDA for NVIDIA GPU acceleration",
+      "install_id": "ollama-cuda",
+      "license": "MIT",
+      "locked_url": "git@github.com:barstoolbluz/build-ollama-cuda.git?rev=0c2feda7a456fa7d3718e1039487dcfdf5b3f102",
+      "name": "ollama-0.21.0",
+      "pname": "ollama",
+      "rev": "0c2feda7a456fa7d3718e1039487dcfdf5b3f102",
+      "rev_count": 38,
+      "rev_date": "2026-04-21T15:34:19Z",
+      "scrape_date": "2026-05-20T00:46:10.837075Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.21.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/wnh85yyccblp3s1kdkgx948byc1lh40b-ollama-0.21.0"
+      },
+      "system": "x86_64-linux",
+      "group": "toplevel",
+      "priority": 1
+    }
+  ],
+  "compose": {
+    "composer": {
+      "schema-version": "1.11.0",
+      "install": {
+        "coreutils": {
+          "pkg-path": "coreutils",
+          "systems": [
+            "aarch64-linux",
+            "x86_64-linux"
+          ]
+        },
+        "deepseek-tui": {
+          "pkg-path": "flox/deepseek-tui",
+          "pkg-group": "deepseek-runtime"
+        },
+        "deepseek-tui-setup": {
+          "pkg-path": "flox-labs/deepseek-tui-setup",
+          "pkg-group": "deepseek-setup"
+        },
+        "gum": {
+          "pkg-path": "gum",
+          "systems": [
+            "aarch64-darwin"
+          ]
+        }
+      },
+      "hook": {
+        "on-activate": "source deepseek-tui-setup\n"
+      },
+      "profile": {
+        "bash": "case \":$PATH:\" in :\"$FLOX_ENV/bin\":*) ;; *) export PATH=\"$FLOX_ENV/bin:$PATH\" ;; esac\ndeepseek() { deepseek-launcher \"$@\"; }\n",
+        "zsh": "case \":$PATH:\" in :\"$FLOX_ENV/bin\":*) ;; *) export PATH=\"$FLOX_ENV/bin:$PATH\" ;; esac\ndeepseek() { deepseek-launcher \"$@\"; }\n",
+        "fish": "if test \"$PATH[1]\" != \"$FLOX_ENV/bin\"\n  set -gx PATH \"$FLOX_ENV/bin\" $PATH\nend\nfunction deepseek\n  deepseek-launcher $argv\nend\n"
+      },
+      "options": {
+        "systems": [
+          "aarch64-linux",
+          "x86_64-linux",
+          "aarch64-darwin"
+        ]
+      },
+      "include": {
+        "environments": [
+          {
+            "remote": "flox-labs/omlx"
+          },
+          {
+            "remote": "flox-labs/ollama"
+          }
+        ]
+      }
+    },
+    "include": [
+      {
+        "manifest": {
+          "schema-version": "1.11.0",
+          "install": {
+            "omlx": {
+              "pkg-path": "flox/omlx",
+              "pkg-group": "omlx",
+              "priority": 6,
+              "systems": [
+                "aarch64-darwin"
+              ]
+            }
+          },
+          "hook": {
+            "on-activate": "# Publish the service's bind address (OMLX_HOST / OMLX_PORT) and admin key\n# (OMLX_API_KEY) so consumers and interactive shells can reach it.\n# Override any value at runtime by writing to:\n#   $FLOX_ENV_CACHE/omlx.host       e.g. \"0.0.0.0\"\n#   $FLOX_ENV_CACHE/omlx.port       e.g. \"9001\"\n#   $FLOX_ENV_CACHE/omlx.api-key    enables admin endpoints when set\nexport OMLX_HOST=\"$(cat \"$FLOX_ENV_CACHE/omlx.host\" 2>/dev/null || echo 127.0.0.1)\"\nexport OMLX_PORT=\"$(cat \"$FLOX_ENV_CACHE/omlx.port\" 2>/dev/null || echo 8000)\"\nexport OMLX_API_KEY=\"$(cat \"$FLOX_ENV_CACHE/omlx.api-key\" 2>/dev/null || true)\"\n"
+          },
+          "options": {
+            "systems": [
+              "aarch64-darwin"
+            ]
+          },
+          "services": {
+            "omlx": {
+              "command": "host=\"$(cat \"$FLOX_ENV_CACHE/omlx.host\" 2>/dev/null || echo 127.0.0.1)\"\nport=\"$(cat \"$FLOX_ENV_CACHE/omlx.port\" 2>/dev/null || echo 8000)\"\nkey=\"$(cat \"$FLOX_ENV_CACHE/omlx.api-key\" 2>/dev/null || true)\"\nif [ -n \"$key\" ]; then\n  exec omlx serve --host \"$host\" --port \"$port\" --api-key \"$key\"\nelse\n  exec omlx serve --host \"$host\" --port \"$port\"\nfi\n"
+            }
+          }
+        },
+        "name": "omlx",
+        "descriptor": {
+          "remote": "flox-labs/omlx"
+        }
+      },
+      {
+        "manifest": {
+          "schema-version": "1.11.0",
+          "install": {
+            "ollama-cuda": {
+              "pkg-path": "flox/ollama-cuda",
+              "priority": 1,
+              "systems": [
+                "x86_64-linux",
+                "aarch64-linux"
+              ]
+            }
+          },
+          "hook": {
+            "on-activate": "# === MODEL STORAGE ===\n# Use Ollama's default location (~/.ollama/models) unless user overrides\n# To use project-local storage: OLLAMA_MODELS=$FLOX_ENV_CACHE/models flox activate\nexport OLLAMA_MODELS=\"${OLLAMA_MODELS:-$HOME/.ollama/models}\"\n\n# Create models directory if using custom location\nif [ \"$OLLAMA_MODELS\" = \"$FLOX_ENV_CACHE/models\" ]; then\n  mkdir -p \"$OLLAMA_MODELS\"\nfi\n\n# === SERVER CONFIGURATION ===\nexport OLLAMA_HOST=\"${OLLAMA_HOST:-127.0.0.1:11434}\"\nexport OLLAMA_ORIGINS=\"${OLLAMA_ORIGINS:-}\"  # Use Ollama defaults\n\n# === PERFORMANCE & MEMORY ===\nexport OLLAMA_CONTEXT_LENGTH=\"${OLLAMA_CONTEXT_LENGTH:-}\"  # Default: 4096\nexport OLLAMA_KEEP_ALIVE=\"${OLLAMA_KEEP_ALIVE:-}\"  # Default: 5m\nexport OLLAMA_MAX_LOADED_MODELS=\"${OLLAMA_MAX_LOADED_MODELS:-}\"  # Default: auto (3 * GPU count)\nexport OLLAMA_NUM_PARALLEL=\"${OLLAMA_NUM_PARALLEL:-}\"  # Default: 1\nexport OLLAMA_MAX_QUEUE=\"${OLLAMA_MAX_QUEUE:-}\"  # Default: 512\nexport OLLAMA_LOAD_TIMEOUT=\"${OLLAMA_LOAD_TIMEOUT:-}\"  # Default: 5m\n\n# === GPU CONFIGURATION ===\nexport OLLAMA_FLASH_ATTENTION=\"${OLLAMA_FLASH_ATTENTION:-}\"  # Experimental\nexport OLLAMA_KV_CACHE_TYPE=\"${OLLAMA_KV_CACHE_TYPE:-}\"  # Default: f16\nexport OLLAMA_GPU_OVERHEAD=\"${OLLAMA_GPU_OVERHEAD:-}\"  # Default: 0\n# Only set CUDA_VISIBLE_DEVICES if user explicitly provides it\nif [ -n \"${CUDA_VISIBLE_DEVICES+x}\" ]; then\n  export CUDA_VISIBLE_DEVICES\nfi\n\n# Detect GPU availability\nexport _FLOX_ENV_CUDA_DETECTION=0\nif command -v nvidia-smi >/dev/null 2>&1; then\n  if nvidia-smi -L 2>/dev/null | grep -q \"GPU\"; then\n    export _FLOX_ENV_CUDA_DETECTION=1\n  fi\nfi\n\n# === ADVANCED / EXPERIMENTAL ===\nexport OLLAMA_DEBUG=\"${OLLAMA_DEBUG:-0}\"  # 0 = disabled, 1 = enabled\nexport OLLAMA_SCHED_SPREAD=\"${OLLAMA_SCHED_SPREAD:-}\"  # Schedule across all GPUs\nexport OLLAMA_NOPRUNE=\"${OLLAMA_NOPRUNE:-}\"  # Don't prune model blobs\nexport OLLAMA_LLM_LIBRARY=\"${OLLAMA_LLM_LIBRARY:-}\"  # Bypass autodetection\nexport OLLAMA_AUTH=\"${OLLAMA_AUTH:-}\"  # Experimental authentication\n"
+          },
+          "options": {
+            "systems": [
+              "aarch64-linux",
+              "x86_64-linux"
+            ]
+          },
+          "services": {
+            "ollama": {
+              "command": "ollama serve"
+            }
+          }
+        },
+        "name": "ollama",
+        "descriptor": {
+          "remote": "flox-labs/ollama"
+        }
+      }
+    ],
+    "warnings": [
+      {
+        "warning": {
+          "Overriding": [
+            "options",
+            "systems"
+          ]
+        },
+        "higher_priority_name": "ollama"
+      },
+      {
+        "warning": {
+          "Overriding": [
+            "options",
+            "systems"
+          ]
+        },
+        "higher_priority_name": "Current manifest"
+      }
+    ]
+  }
+}
